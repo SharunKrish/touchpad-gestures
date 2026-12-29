@@ -20,7 +20,7 @@ export class WorkspaceManager {
         const total = wsManager.n_workspaces;
         if (total <= 1) return;
 
-        const isForward = step > 0;
+        const isForward = this._settings.get_boolean('invert-workspace-swipe') ? step < 0 : step > 0;
 
         let targetIdx = activeIdx;
         if (isForward) {

@@ -121,6 +121,18 @@
       <default>true</default>
       <summary>Wrap around when switching workspaces</summary>
     </key>
+    <key name="invert-workspace-swipe" type="b">
+      <default>false</default>
+      <summary>Reverse left and right workspace swipe directions</summary>
+    </key>
+    <key name="disable-in-fullscreen" type="b">
+      <default>false</default>
+      <summary>Disable custom gestures when the focused window is fullscreen</summary>
+    </key>
+    <key name="ignored-apps" type="as">
+      <default>[]</default>
+      <summary>Desktop file IDs of applications where custom gestures are disabled</summary>
+    </key>
     <key name="allow-minimize" type="b">
       <default>true</default>
       <summary>Allow swiping down to minimize window</summary>

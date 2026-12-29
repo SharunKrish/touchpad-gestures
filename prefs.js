@@ -294,6 +294,20 @@ export default class TouchpadGesturesPreferences extends ExtensionPreferences {
         groupBehavior.add(cyclicWsRow);
         settings.bind('cyclic-workspaces', cyclicWsRow, 'active', Gio.SettingsBindFlags.DEFAULT);
 
+        const invertWsRow = new Adw.SwitchRow({
+            title: _('Invert Workspace Swipe'),
+            subtitle: _('Reverse left and right workspace swipe directions'),
+        });
+        groupBehavior.add(invertWsRow);
+        settings.bind('invert-workspace-swipe', invertWsRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+
+        const disableFullscreenRow = new Adw.SwitchRow({
+            title: _('Disable in Fullscreen'),
+            subtitle: _('Ignore custom gestures on fullscreen windows'),
+        });
+        groupBehavior.add(disableFullscreenRow);
+        settings.bind('disable-in-fullscreen', disableFullscreenRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+
         const minimizeRow = new Adw.SwitchRow({
             title: _('Swipe Down to Minimize'),
             subtitle: _('When the window is restored'),
@@ -314,6 +328,127 @@ export default class TouchpadGesturesPreferences extends ExtensionPreferences {
         });
         pageTuning.add(groupLauncher);
         groupLauncher.add(this._createAppLauncherRow(window, settings));
+
+        pageTuning.add(this._createIgnoredAppsGroup(window, settings));
+
+        const groupReset = new Adw.PreferencesGroup({
+            title: _('Reset'),
+        });
+        pageTuning.add(groupReset);
+
+        const resetRow = new Adw.ActionRow({
+            title: _('Reset All Settings'),
+            subtitle: _('Restore all gestures and tuning options to defaults'),
+        });
+        const resetBtn = new Gtk.Button({
+            label: _('Reset…'),
+            valign: Gtk.Align.CENTER,
+            css_classes: ['destructive-action'],
+        });
+        resetBtn.connect('clicked', () => this._confirmResetAll(window, settings));
+        resetRow.add_suffix(resetBtn);
+        resetRow.activatable_widget = resetBtn;
+        groupReset.add(resetRow);
+    }
+
+    _confirmResetAll(parent, settings) {
+        const dialog = new Adw.AlertDialog({
+            heading: _('Reset All Settings?'),
+            body: _('All gesture assignments, tuning values, launcher selection, and ignored apps will return to their defaults.'),
+        });
+        dialog.add_response('cancel', _('Cancel'));
+        dialog.add_response('reset', _('Reset'));
+        dialog.set_response_appearance('reset', Adw.ResponseAppearance.DESTRUCTIVE);
+        dialog.set_default_response('cancel');
+        dialog.set_close_response('cancel');
+        dialog.connect('response', (_dlg, response) => {
+            if (response === 'reset') {
+                for (const key of settings.settings_schema.list_keys())
+                    settings.reset(key);
+            }
+        });
+        dialog.present(parent);
+    }
+
+    _createIgnoredAppsGroup(window, settings) {
+        const group = new Adw.PreferencesGroup({
+            title: _('Ignored Apps'),
+            description: _('Custom gestures are disabled when these apps are focused.'),
+        });
+
+        const addBtn = new Gtk.Button({
+            label: _('Add App…'),
+            valign: Gtk.Align.CENTER,
+        });
+        addBtn.connect('clicked', () => {
+            const current = settings.get_strv('ignored-apps');
+            this._showAppPickerDialog(
+                window,
+                _('Ignore Application'),
+                appId => {
+                    const list = settings.get_strv('ignored-apps');
+                    if (!list.includes(appId))
+                        settings.set_strv('ignored-apps', [...list, appId]);
+                },
+                new Set(current)
+            );
+        });
+        group.set_header_suffix(addBtn);
+
+        let rows = [];
+        const syncRows = () => {
+            for (const oldRow of rows)
+                group.remove(oldRow);
+            rows = [];
+
+            const appIds = settings.get_strv('ignored-apps');
+            if (appIds.length === 0) {
+                const emptyRow = new Adw.ActionRow({
+                    title: _('No ignored applications'),
+                    sensitive: false,
+                });
+                group.add(emptyRow);
+                rows.push(emptyRow);
+                return;
+            }
+
+            for (const appId of appIds) {
+                const appInfo = Gio.DesktopAppInfo.new(appId);
+                const appRow = new Adw.ActionRow({
+                    title: appInfo
+                        ? GLib.markup_escape_text(appInfo.get_display_name() || appId, -1)
+                        : GLib.markup_escape_text(`${appId} (not found)`, -1),
+                });
+                const icon = new Gtk.Image({
+                    pixel_size: 24,
+                    icon_name: 'application-x-executable-symbolic',
+                });
+                const gicon = appInfo?.get_icon();
+                if (gicon)
+                    icon.set_from_gicon(gicon);
+                appRow.add_prefix(icon);
+
+                const removeBtn = new Gtk.Button({
+                    icon_name: 'user-trash-symbolic',
+                    tooltip_text: _('Remove from ignored apps'),
+                    valign: Gtk.Align.CENTER,
+                    css_classes: ['flat'],
+                });
+                removeBtn.connect('clicked', () => {
+                    const updated = settings.get_strv('ignored-apps').filter(id => id !== appId);
+                    settings.set_strv('ignored-apps', updated);
+                });
+                appRow.add_suffix(removeBtn);
+                group.add(appRow);
+                rows.push(appRow);
+            }
+        };
+
+        syncRows();
+        const changedId = settings.connect('changed::ignored-apps', syncRows);
+        group.connect('destroy', () => settings.disconnect(changedId));
+
+        return group;
     }
 
     _createAppLauncherRow(window, settings) {
@@ -339,7 +474,11 @@ export default class TouchpadGesturesPreferences extends ExtensionPreferences {
             label: _('Choose…'),
             valign: Gtk.Align.CENTER,
         });
-        chooseBtn.connect('clicked', () => this._showAppPickerDialog(window, settings));
+        chooseBtn.connect('clicked', () => this._showAppPickerDialog(
+            window,
+            _('Choose Application'),
+            appId => settings.set_string('launch-app-id', appId)
+        ));
 
         row.add_suffix(clearBtn);
         row.add_suffix(chooseBtn);
@@ -372,9 +511,9 @@ export default class TouchpadGesturesPreferences extends ExtensionPreferences {
         return row;
     }
 
-    _showAppPickerDialog(parent, settings) {
+    _showAppPickerDialog(parent, title, onSelect, excludedIds = null) {
         const dialog = new Adw.Dialog({
-            title: _('Choose Application'),
+            title,
             content_width: 420,
             content_height: 520,
         });
@@ -410,7 +549,7 @@ export default class TouchpadGesturesPreferences extends ExtensionPreferences {
         contentBox.append(scrolled);
 
         const apps = Gio.AppInfo.get_all()
-            .filter(app => app.should_show() && app.get_id())
+            .filter(app => app.should_show() && app.get_id() && !excludedIds?.has(app.get_id()))
             .sort((a, b) => (a.get_display_name() || '').localeCompare(b.get_display_name() || ''));
 
         const entries = apps.map(app => {
@@ -432,7 +571,7 @@ export default class TouchpadGesturesPreferences extends ExtensionPreferences {
                 appIcon.set_from_gicon(gicon);
             appRow.add_prefix(appIcon);
             appRow.connect('activated', () => {
-                settings.set_string('launch-app-id', appId);
+                onSelect(appId);
                 dialog.close();
             });
             listBox.append(appRow);

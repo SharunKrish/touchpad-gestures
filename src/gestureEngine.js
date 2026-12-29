@@ -21,16 +21,16 @@ const CONTINUOUS_AXIS_LOCK_DISTANCE = 6;
 const PINCH_IN_THRESHOLD = 0.93;
 const PINCH_OUT_THRESHOLD = 1.07;
 
-function isVolumeSwipe(action) {
+function isVolumeAction(action) {
     return action === Action.VOLUME_UP || action === Action.VOLUME_DOWN;
 }
 
-function isBrightnessSwipe(action) {
+function isBrightnessAction(action) {
     return action === Action.BRIGHTNESS_UP || action === Action.BRIGHTNESS_DOWN;
 }
 
-function isContinuousSwipe(action) {
-    return isVolumeSwipe(action) || isBrightnessSwipe(action);
+function isContinuousAction(action) {
+    return isVolumeAction(action) || isBrightnessAction(action);
 }
 
 export class GestureEngine {
@@ -45,6 +45,8 @@ export class GestureEngine {
         this._nativeTracker = new NativeGestureTracker(settings);
 
         this._stageEventId = 0;
+        this._disableInFullscreen = this._settings.get_boolean('disable-in-fullscreen');
+        this._ignoredApps = new Set(this._settings.get_strv('ignored-apps'));
 
         // Swipe tracking state
         this._cumDx = 0;
@@ -55,6 +57,7 @@ export class GestureEngine {
         this._swipeSensitivity = 1;
         this._continuousSpeed = 1;
         this._swipeDirection = 0;
+        this._swipeBlocked = false;
 
         // Pinch tracking state
         this._pinchGesture = null;
@@ -72,6 +75,27 @@ export class GestureEngine {
                 return this._handleTouchpadEvent(event);
             });
         }
+    }
+
+    _isGestureBlocked() {
+        if (Main.overview?.visible)
+            return false;
+
+        const focusWin = global.display.get_focus_window();
+        if (!focusWin)
+            return false;
+
+        if (this._disableInFullscreen && focusWin.is_fullscreen())
+            return true;
+
+        if (this._ignoredApps.size > 0) {
+            const app = Shell.WindowTracker.get_default().get_window_app(focusWin);
+            const appId = app?.get_id();
+            if (appId && this._ignoredApps.has(appId))
+                return true;
+        }
+
+        return false;
     }
 
     _handleTouchpadEvent(event) {
@@ -128,9 +152,18 @@ export class GestureEngine {
             this._dominantAxis = null;
             this._swipeFingers = fingers;
             this._swipeAction = Action.NONE;
+            this._swipeBlocked = this._isGestureBlocked();
+            if (this._swipeBlocked)
+                return Clutter.EVENT_PROPAGATE;
             if (fingers === 3 || fingers === 4)
                 this._swipeSensitivity = this._settings.get_double('swipe-sensitivity') || 1.0;
 
+            return Clutter.EVENT_PROPAGATE;
+        }
+
+        if (this._swipeBlocked) {
+            if (phase === Clutter.TouchpadGesturePhase.END || phase === Clutter.TouchpadGesturePhase.CANCEL)
+                this._resetSwipeState();
             return Clutter.EVENT_PROPAGATE;
         }
 
@@ -153,7 +186,7 @@ export class GestureEngine {
                     const isVert = absY > absX;
                     const ratio = isVert ? absY / Math.max(1, absX) : absX / Math.max(1, absY);
                     const action = this._getSwipeAction(this._swipeFingers, isVert, this._cumDy, this._cumDx);
-                    const continuous = isContinuousSwipe(action);
+                    const continuous = isContinuousAction(action);
                     const lockDistance = continuous ? CONTINUOUS_AXIS_LOCK_DISTANCE : AXIS_LOCK_DISTANCE;
                     const forceLockDistance = continuous ? 12 : 28;
 
@@ -162,7 +195,7 @@ export class GestureEngine {
                         this._swipeAction = action;
                         this._swipeDirection = Math.sign(isVert ? this._cumDy : this._cumDx);
                         if (continuous) {
-                            const speedKey = isVolumeSwipe(action) ? 'volume-speed' : 'brightness-speed';
+                            const speedKey = isVolumeAction(action) ? 'volume-speed' : 'brightness-speed';
                             const speed = this._settings.get_double(speedKey) || 1.0;
                             const increases = action === Action.VOLUME_UP || action === Action.BRIGHTNESS_UP;
                             this._continuousSpeed = speed * this._swipeDirection * (increases ? 1 : -1);
@@ -210,13 +243,13 @@ export class GestureEngine {
     _handleSwipeUpdate(dx, dy) {
         const isVertical = this._dominantAxis === 'vertical';
 
-        if (isVolumeSwipe(this._swipeAction)) {
+        if (isVolumeAction(this._swipeAction)) {
             const delta = isVertical ? dy : dx;
             this._volume.adjust(delta * 0.003 * this._continuousSpeed);
             return Clutter.EVENT_STOP;
         }
 
-        if (isBrightnessSwipe(this._swipeAction)) {
+        if (isBrightnessAction(this._swipeAction)) {
             const delta = isVertical ? dy : dx;
             this._brightness.adjust(delta * 0.18 * this._continuousSpeed);
             return Clutter.EVENT_STOP;
@@ -244,7 +277,7 @@ export class GestureEngine {
     _handleSwipeEnd() {
         if (!this._dominantAxis || this._swipeAction === Action.NONE) return false;
 
-        if (isContinuousSwipe(this._swipeAction))
+        if (isContinuousAction(this._swipeAction))
             return true;
 
         const isVertical = this._dominantAxis === 'vertical';
@@ -263,9 +296,9 @@ export class GestureEngine {
     }
 
     _resetSwipeState() {
-        if (isVolumeSwipe(this._swipeAction)) {
+        if (isVolumeAction(this._swipeAction)) {
             this._volume?.finish();
-        } else if (isBrightnessSwipe(this._swipeAction)) {
+        } else if (isBrightnessAction(this._swipeAction)) {
             this._brightness?.finish();
         } else if (this._swipeAction === Action.WINDOW_SWITCHING) {
             if (this._altTab?.isGestureActive()) {
@@ -278,6 +311,7 @@ export class GestureEngine {
         this._dominantAxis = null;
         this._swipeFingers = 0;
         this._swipeAction = Action.NONE;
+        this._swipeBlocked = false;
     }
 
     // ==========================================
@@ -288,16 +322,25 @@ export class GestureEngine {
 
         if (phase === Clutter.TouchpadGesturePhase.BEGIN) {
             this._resetPinchState();
+            if (this._isGestureBlocked())
+                return Clutter.EVENT_PROPAGATE;
             const fingers = event.get_touchpad_gesture_finger_count();
             if (fingers !== 2 && fingers !== 3 && fingers !== 4)
                 return Clutter.EVENT_PROPAGATE;
 
-            const inAction = this._settings.get_enum(`pinch-${fingers}fg-in`);
-            const outAction = this._settings.get_enum(`pinch-${fingers}fg-out`);
+            const inAction = resolveAdjustmentAction(this._settings.get_enum(`pinch-${fingers}fg-in`), true);
+            const outAction = resolveAdjustmentAction(this._settings.get_enum(`pinch-${fingers}fg-out`), true);
             if (inAction === Action.NONE && outAction === Action.NONE)
                 return Clutter.EVENT_PROPAGATE;
 
-            this._pinchGesture = {inAction, outAction, triggered: false};
+            this._pinchGesture = {
+                inAction,
+                outAction,
+                triggered: false,
+                activeAction: Action.NONE,
+                lastScale: 1.0,
+                speed: 1.0,
+            };
             this._focusWindow = global.display.get_focus_window();
             return Clutter.EVENT_STOP;
         }
@@ -306,17 +349,48 @@ export class GestureEngine {
         if (!gesture)
             return Clutter.EVENT_PROPAGATE;
 
-        if (phase === Clutter.TouchpadGesturePhase.UPDATE && !gesture.triggered) {
+        if (phase === Clutter.TouchpadGesturePhase.UPDATE) {
             const scale = event.get_gesture_pinch_scale();
-            const sensitivity = this._settings.get_double('pinch-sensitivity') || 1.0;
-            const effectiveScale = 1.0 + ((scale - 1.0) * sensitivity);
 
-            if (effectiveScale <= PINCH_IN_THRESHOLD && gesture.inAction !== Action.NONE) {
-                gesture.triggered = true;
-                this._executeAction(gesture.inAction);
-            } else if (effectiveScale >= PINCH_OUT_THRESHOLD && gesture.outAction !== Action.NONE) {
-                gesture.triggered = true;
-                this._executeAction(gesture.outAction);
+            if (gesture.activeAction !== Action.NONE) {
+                const dScale = scale - gesture.lastScale;
+                gesture.lastScale = scale;
+                if (isVolumeAction(gesture.activeAction))
+                    this._volume.adjust(dScale * 0.8 * gesture.speed);
+                else if (isBrightnessAction(gesture.activeAction))
+                    this._brightness.adjust(dScale * 50 * gesture.speed);
+            } else if (!gesture.triggered) {
+                const sensitivity = this._settings.get_double('pinch-sensitivity') || 1.0;
+                const effectiveScale = 1.0 + ((scale - 1.0) * sensitivity);
+
+                let direction = 0;
+                let action = Action.NONE;
+                if (effectiveScale <= PINCH_IN_THRESHOLD && gesture.inAction !== Action.NONE) {
+                    direction = -1;
+                    action = gesture.inAction;
+                } else if (effectiveScale >= PINCH_OUT_THRESHOLD && gesture.outAction !== Action.NONE) {
+                    direction = 1;
+                    action = gesture.outAction;
+                }
+
+                if (action !== Action.NONE) {
+                    gesture.triggered = true;
+                    if (isContinuousAction(action)) {
+                        const speedKey = isVolumeAction(action) ? 'volume-speed' : 'brightness-speed';
+                        const baseSpeed = this._settings.get_double(speedKey) || 1.0;
+                        const increases = action === Action.VOLUME_UP || action === Action.BRIGHTNESS_UP;
+                        gesture.activeAction = action;
+                        gesture.speed = baseSpeed * direction * (increases ? 1 : -1);
+                        gesture.lastScale = scale;
+                        const initialDelta = scale - 1.0;
+                        if (isVolumeAction(action))
+                            this._volume.adjust(initialDelta * 0.8 * gesture.speed);
+                        else
+                            this._brightness.adjust(initialDelta * 50 * gesture.speed);
+                    } else {
+                        this._executeAction(action);
+                    }
+                }
             }
         }
 
@@ -327,6 +401,11 @@ export class GestureEngine {
     }
 
     _resetPinchState() {
+        const activeAction = this._pinchGesture?.activeAction;
+        if (isVolumeAction(activeAction))
+            this._volume?.finish();
+        else if (isBrightnessAction(activeAction))
+            this._brightness?.finish();
         this._pinchGesture = null;
         this._focusWindow = null;
     }
@@ -566,6 +645,7 @@ export class GestureEngine {
             this._stageEventId = 0;
         }
 
+        this._resetPinchState();
         this._nativeTracker?.destroy();
         this._volume?.destroy();
         this._brightness?.destroy();

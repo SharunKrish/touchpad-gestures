@@ -22,8 +22,9 @@ export class NativeGestureTracker {
         const left3 = this._settings.get_enum('swipe-3fg-left');
         const right3 = this._settings.get_enum('swipe-3fg-right');
         const cyclicWs = this._settings.get_boolean('cyclic-workspaces');
+        const invertWs = this._settings.get_boolean('invert-workspace-swipe');
 
-        const isNativeH = (left3 === 3 && right3 === 4 && !cyclicWs);
+        const isNativeH = (left3 === 3 && right3 === 4 && !cyclicWs && !invertWs);
         const shouldDisableNativeH = !isNativeH;
         const hTracker = Main.wm?._workspaceAnimation?._swipeTracker;
         if (hTracker) {
