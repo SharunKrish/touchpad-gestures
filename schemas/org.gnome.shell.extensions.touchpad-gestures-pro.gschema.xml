@@ -27,7 +27,7 @@
     <value value="23" nick="tab-prev" />
     <value value="24" nick="tab-new" />
     <value value="25" nick="tab-close" />
-    <value value="26" nick="launch-terminal" />
+    <value value="26" nick="launch-app" />
   </enum>
 
   <schema id="org.gnome.shell.extensions.touchpad-gestures-pro" path="/org/gnome/shell/extensions/touchpad-gestures-pro/">
@@ -53,12 +53,8 @@
       <summary>Action for 3-finger pinch in</summary>
     </key>
     <key name="pinch-3fg-out" enum="org.gnome.shell.extensions.touchpad-gestures-pro.action">
-      <default>'launch-terminal'</default>
-      <summary>Action for 3-finger pinch out</summary>
-    </key>
-    <key name="click-3fg" enum="org.gnome.shell.extensions.touchpad-gestures-pro.action">
       <default>'none'</default>
-      <summary>Action for 3-finger tap or click</summary>
+      <summary>Action for 3-finger pinch out</summary>
     </key>
 
     <!-- 4-Finger Gestures -->
@@ -95,9 +91,11 @@
       <default>'none'</default>
       <summary>Action for 2-finger pinch out</summary>
     </key>
-    <key name="click-2fg" enum="org.gnome.shell.extensions.touchpad-gestures-pro.action">
-      <default>'none'</default>
-      <summary>Action for 2-finger tap or click</summary>
+
+    <!-- Launch App -->
+    <key name="launch-app-id" type="s">
+      <default>''</default>
+      <summary>Desktop file ID of the application launched by the Launch App action</summary>
     </key>
 
     <!-- Sensitivity and Tuning -->

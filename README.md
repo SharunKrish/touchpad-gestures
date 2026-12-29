@@ -3,7 +3,7 @@
 Customize touchpad gestures in GNOME Shell on Wayland. Assign actions by finger count and direction in the extension preferences.
 
 - **Three- and four-finger swipes** can switch workspaces, cycle recent windows, tile windows, switch browser tabs, and adjust volume or brightness.
-- **Two-, three-, and four-finger pinches** can trigger actions such as opening a tab, taking a screenshot, or toggling Quick Settings. Two-finger pinch actions are off by default so apps can handle pinch-to-zoom. The opt-in Full Screenshot action copies the image to the clipboard.
+- **Two-, three-, and four-finger pinches** can trigger actions such as opening a tab, launching a chosen app, taking a screenshot, or toggling Quick Settings. Two-finger pinch actions are off by default so apps can handle pinch-to-zoom. The opt-in Full Screenshot action copies the image to the clipboard.
 - **Native gestures** remain available for supported mappings such as Overview and linear workspace switching.
 
 ## Install from source

@@ -1,5 +1,4 @@
 import Clutter from 'gi://Clutter';
-import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -46,8 +45,6 @@ export class GestureEngine {
         this._nativeTracker = new NativeGestureTracker(settings);
 
         this._stageEventId = 0;
-        this._buttonEventId = 0;
-        this._handledButtons = new Set();
 
         // Swipe tracking state
         this._cumDx = 0;
@@ -74,9 +71,6 @@ export class GestureEngine {
             this._stageEventId = global.stage.connect('captured-event::touchpad', (_actor, event) => {
                 return this._handleTouchpadEvent(event);
             });
-            this._buttonEventId = global.stage.connect('captured-event::button', (_actor, event) => {
-                return this._handleClickEvent(event);
-            });
         }
     }
 
@@ -90,38 +84,6 @@ export class GestureEngine {
             return this._handleSwipeEvent(event);
         } else if (type === Clutter.EventType.TOUCHPAD_PINCH) {
             return this._handlePinchEvent(event);
-        }
-
-        return Clutter.EVENT_PROPAGATE;
-    }
-
-    // ==========================================
-    // MULTI-FINGER CLICK / TAP
-    // ==========================================
-    _handleClickEvent(event) {
-        if (Main.sessionMode?.isLocked ||
-            event.get_source_device()?.get_device_type() !== Clutter.InputDeviceType.TOUCHPAD_DEVICE)
-            return Clutter.EVENT_PROPAGATE;
-
-        const button = event.get_button();
-        if (event.type() === Clutter.EventType.BUTTON_RELEASE)
-            return this._handledButtons.delete(button) ? Clutter.EVENT_STOP : Clutter.EVENT_PROPAGATE;
-        if (event.type() !== Clutter.EventType.BUTTON_PRESS)
-            return Clutter.EVENT_PROPAGATE;
-
-        let action = Action.NONE;
-
-        if (button === 3) {
-            // 2-finger click / right-click
-            action = this._settings.get_enum('click-2fg');
-        } else if (button === 2) {
-            // 3-finger click / middle-click
-            action = this._settings.get_enum('click-3fg');
-        }
-
-        if (this._executeAction(action)) {
-            this._handledButtons.add(button);
-            return Clutter.EVENT_STOP;
         }
 
         return Clutter.EVENT_PROPAGATE;
@@ -492,21 +454,27 @@ export class GestureEngine {
                 this._showPinchOsd('window-close-symbolic', 'Tab Closed');
                 return true;
 
-            case Action.LAUNCH_TERMINAL: {
-                const term = GLib.find_program_in_path('ptyxis') ||
-                             GLib.find_program_in_path('gnome-terminal') ||
-                             GLib.find_program_in_path('kgx') ||
-                             GLib.find_program_in_path('x-terminal-emulator');
+            case Action.LAUNCH_APP: {
+                const appId = this._settings.get_string('launch-app-id').trim();
+                if (!appId) {
+                    this._showPinchOsd('application-x-executable-symbolic', 'No App Selected');
+                    return true;
+                }
+
+                const app = Shell.AppSystem.get_default().lookup_app(appId);
+                if (!app) {
+                    this._showPinchOsd('application-x-executable-symbolic', 'App Not Found');
+                    return true;
+                }
+
                 try {
-                    if (term) {
-                        GLib.spawn_async(null, [term], null, GLib.SpawnFlags.DEFAULT, null);
-                        this._showPinchOsd('utilities-terminal-symbolic', 'Terminal Launched');
-                    } else {
-                        this._showPinchOsd('utilities-terminal-symbolic', 'No Terminal Found');
-                    }
+                    const appInfo = app.get_app_info();
+                    appInfo.launch([], global.create_app_launch_context(0, -1));
+                    const icon = appInfo.get_icon() ?? 'application-x-executable-symbolic';
+                    this._showPinchOsd(icon, appInfo.get_display_name() || 'App Launched');
                 } catch (error) {
-                    console.warn('[TouchpadGestures] Could not launch terminal:', error);
-                    this._showPinchOsd('utilities-terminal-symbolic', 'Could Not Launch Terminal');
+                    console.warn('[TouchpadGestures] Could not launch app:', appId, error);
+                    this._showPinchOsd('application-x-executable-symbolic', 'Could Not Launch App');
                 }
                 return true;
             }
@@ -597,11 +565,6 @@ export class GestureEngine {
             global.stage.disconnect(this._stageEventId);
             this._stageEventId = 0;
         }
-        if (this._buttonEventId) {
-            global.stage.disconnect(this._buttonEventId);
-            this._buttonEventId = 0;
-        }
-        this._handledButtons.clear();
 
         this._nativeTracker?.destroy();
         this._volume?.destroy();

@@ -26,7 +26,7 @@ export const Action = {
     TAB_PREV: 23,
     TAB_NEW: 24,
     TAB_CLOSE: 25,
-    LAUNCH_TERMINAL: 26,
+    LAUNCH_APP: 26,
 };
 
 // Preserve the direction of saved assignments that predate the four directional actions.

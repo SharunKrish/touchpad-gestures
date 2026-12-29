@@ -1,5 +1,6 @@
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 import { resolveAdjustmentAction } from './src/actions.js';
@@ -37,7 +38,7 @@ export default class TouchpadGesturesPreferences extends ExtensionPreferences {
             _('Previous Tab'),
             _('New Tab'),
             _('Close Tab'),
-            _('Open Terminal'),
+            _('Launch App'),
         ];
         const actions = actionLabels.flatMap((label, action) => label === null ? [] : [action]);
         const actionModel = Gtk.StringList.new(actions.map(action => actionLabels[action]));
@@ -107,20 +108,6 @@ export default class TouchpadGesturesPreferences extends ExtensionPreferences {
             actionModel,
             settings,
             'pinch-3fg-out'
-        ));
-
-        const group3fgTap = new Adw.PreferencesGroup({
-            title: _('Tap'),
-            description: _('Tap over the top bar or Overview.'),
-        });
-        page3fg.add(group3fgTap);
-
-        group3fgTap.add(this._createComboRow(
-            actions,
-            _('Click / Tap'),
-            actionModel,
-            settings,
-            'click-3fg'
         ));
 
         // =============================================================
@@ -219,20 +206,6 @@ export default class TouchpadGesturesPreferences extends ExtensionPreferences {
             actionModel,
             settings,
             'pinch-2fg-out'
-        ));
-
-        const group2fgTap = new Adw.PreferencesGroup({
-            title: _('Tap'),
-            description: _('Reported as right-click.'),
-        });
-        page2fg.add(group2fgTap);
-
-        group2fgTap.add(this._createComboRow(
-            actions,
-            _('Click / Tap'),
-            actionModel,
-            settings,
-            'click-2fg'
         ));
 
         // =============================================================
@@ -334,6 +307,148 @@ export default class TouchpadGesturesPreferences extends ExtensionPreferences {
         });
         groupBehavior.add(fullscreenRow);
         settings.bind('allow-fullscreen', fullscreenRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+
+        const groupLauncher = new Adw.PreferencesGroup({
+            title: _('App Launcher'),
+            description: _('Used when a gesture is set to Launch App.'),
+        });
+        pageTuning.add(groupLauncher);
+        groupLauncher.add(this._createAppLauncherRow(window, settings));
+    }
+
+    _createAppLauncherRow(window, settings) {
+        const row = new Adw.ActionRow({
+            title: _('Application'),
+        });
+
+        const icon = new Gtk.Image({
+            pixel_size: 24,
+            icon_name: 'application-x-executable-symbolic',
+        });
+        row.add_prefix(icon);
+
+        const clearBtn = new Gtk.Button({
+            icon_name: 'edit-clear-symbolic',
+            tooltip_text: _('Clear selected application'),
+            valign: Gtk.Align.CENTER,
+            css_classes: ['flat'],
+        });
+        clearBtn.connect('clicked', () => settings.set_string('launch-app-id', ''));
+
+        const chooseBtn = new Gtk.Button({
+            label: _('Choose…'),
+            valign: Gtk.Align.CENTER,
+        });
+        chooseBtn.connect('clicked', () => this._showAppPickerDialog(window, settings));
+
+        row.add_suffix(clearBtn);
+        row.add_suffix(chooseBtn);
+        row.activatable_widget = chooseBtn;
+
+        const syncAppRow = () => {
+            const appId = settings.get_string('launch-app-id').trim();
+            const appInfo = appId ? Gio.DesktopAppInfo.new(appId) : null;
+            if (appInfo) {
+                row.subtitle = GLib.markup_escape_text(appInfo.get_display_name() || appId, -1);
+                const gicon = appInfo.get_icon();
+                if (gicon)
+                    icon.set_from_gicon(gicon);
+                else
+                    icon.set_from_icon_name('application-x-executable-symbolic');
+                clearBtn.visible = true;
+            } else {
+                row.subtitle = appId
+                    ? GLib.markup_escape_text(`${appId} (not found)`, -1)
+                    : _('None selected');
+                icon.set_from_icon_name('application-x-executable-symbolic');
+                clearBtn.visible = Boolean(appId);
+            }
+        };
+
+        syncAppRow();
+        const changedId = settings.connect('changed::launch-app-id', syncAppRow);
+        row.connect('destroy', () => settings.disconnect(changedId));
+
+        return row;
+    }
+
+    _showAppPickerDialog(parent, settings) {
+        const dialog = new Adw.Dialog({
+            title: _('Choose Application'),
+            content_width: 420,
+            content_height: 520,
+        });
+
+        const toolbarView = new Adw.ToolbarView();
+        const header = new Adw.HeaderBar();
+        toolbarView.add_top_bar(header);
+
+        const contentBox = new Gtk.Box({
+            orientation: Gtk.Orientation.VERTICAL,
+            spacing: 12,
+            margin_top: 12,
+            margin_bottom: 12,
+            margin_start: 12,
+            margin_end: 12,
+        });
+
+        const searchEntry = new Gtk.SearchEntry({
+            placeholder_text: _('Search applications…'),
+            hexpand: true,
+        });
+        contentBox.append(searchEntry);
+
+        const scrolled = new Gtk.ScrolledWindow({
+            hscrollbar_policy: Gtk.PolicyType.NEVER,
+            vexpand: true,
+        });
+        const listBox = new Gtk.ListBox({
+            selection_mode: Gtk.SelectionMode.NONE,
+            css_classes: ['boxed-list'],
+        });
+        scrolled.set_child(listBox);
+        contentBox.append(scrolled);
+
+        const apps = Gio.AppInfo.get_all()
+            .filter(app => app.should_show() && app.get_id())
+            .sort((a, b) => (a.get_display_name() || '').localeCompare(b.get_display_name() || ''));
+
+        const entries = apps.map(app => {
+            const name = app.get_display_name() || app.get_id();
+            const desc = app.get_description() || '';
+            const appId = app.get_id();
+            const appRow = new Adw.ActionRow({
+                title: GLib.markup_escape_text(name, -1),
+                subtitle: GLib.markup_escape_text(desc, -1),
+                subtitle_lines: 1,
+                activatable: true,
+            });
+            const appIcon = new Gtk.Image({
+                pixel_size: 24,
+                icon_name: 'application-x-executable-symbolic',
+            });
+            const gicon = app.get_icon();
+            if (gicon)
+                appIcon.set_from_gicon(gicon);
+            appRow.add_prefix(appIcon);
+            appRow.connect('activated', () => {
+                settings.set_string('launch-app-id', appId);
+                dialog.close();
+            });
+            listBox.append(appRow);
+            return { row: appRow, haystack: `${name} ${desc} ${appId}`.toLowerCase() };
+        });
+
+        searchEntry.connect('search-changed', () => {
+            const query = searchEntry.get_text().trim().toLowerCase();
+            for (const entry of entries)
+                entry.row.visible = !query || entry.haystack.includes(query);
+        });
+
+        toolbarView.set_content(contentBox);
+        dialog.set_child(toolbarView);
+        dialog.present(parent);
+        searchEntry.grab_focus();
     }
 
     _createComboRow(actions, title, model, settings, key) {
