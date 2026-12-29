@@ -79,7 +79,7 @@
       <summary>Action for 4-finger swipe right</summary>
     </key>
     <key name="pinch-4fg-in" enum="org.gnome.shell.extensions.touchpad-gestures-pro.action">
-      <default>'screenshot-full'</default>
+      <default>'none'</default>
       <summary>Action for 4-finger pinch in</summary>
     </key>
     <key name="pinch-4fg-out" enum="org.gnome.shell.extensions.touchpad-gestures-pro.action">

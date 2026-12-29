@@ -351,6 +351,14 @@ export default class TouchpadGesturesPreferences extends ExtensionPreferences {
                 settings.set_enum(key, action);
         });
 
+        const changedId = settings.connect(`changed::${key}`, () => {
+            const updated = resolveAdjustmentAction(settings.get_enum(key), increases);
+            const idx = actions.indexOf(updated);
+            if (idx >= 0 && row.selected !== idx)
+                row.selected = idx;
+        });
+        row.connect('destroy', () => settings.disconnect(changedId));
+
         return row;
     }
 }

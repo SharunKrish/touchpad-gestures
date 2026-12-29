@@ -5,7 +5,6 @@ import { cleanupKeyboard } from './src/keyboard.js';
 
 export default class TouchpadGesturesExtension extends Extension {
     enable() {
-        console.log(`[TouchpadGestures] Enabling ${this.metadata.name}...`);
         this._settings = this.getSettings();
         this._reloadTimeoutId = 0;
         this._engine = new GestureEngine(this._settings);
@@ -16,7 +15,6 @@ export default class TouchpadGesturesExtension extends Extension {
             }
             // Debounce re-initialization so rapid slider tweaks in prefs don't thrash the stage listener
             this._reloadTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
-                console.log('[TouchpadGestures] Settings changed, applying new configuration...');
                 this._engine?.destroy();
                 if (this._settings) {
                     this._engine = new GestureEngine(this._settings);
@@ -28,8 +26,6 @@ export default class TouchpadGesturesExtension extends Extension {
     }
 
     disable() {
-        console.log(`[TouchpadGestures] Disabling ${this.metadata.name}...`);
-
         if (this._reloadTimeoutId) {
             GLib.source_remove(this._reloadTimeoutId);
             this._reloadTimeoutId = 0;

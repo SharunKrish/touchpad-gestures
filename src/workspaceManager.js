@@ -9,13 +9,6 @@ export class WorkspaceManager {
         return this._settings.get_boolean('cyclic-workspaces');
     }
 
-    _isInverted() {
-        if (this._settings.settings_schema.has_key('invert-workspace-swipe')) {
-            return this._settings.get_boolean('invert-workspace-swipe');
-        }
-        return false;
-    }
-
     /**
      * Moves one workspace in the direction selected by the action.
      * @param {1|-1} step - Next or previous workspace
@@ -27,7 +20,7 @@ export class WorkspaceManager {
         const total = wsManager.n_workspaces;
         if (total <= 1) return;
 
-        const isForward = this._isInverted() ? step < 0 : step > 0;
+        const isForward = step > 0;
 
         let targetIdx = activeIdx;
         if (isForward) {

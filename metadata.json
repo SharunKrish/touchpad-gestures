@@ -1,17 +1,8 @@
 {
   "name": "Touchpad Gestures Pro",
-  "description": "Smooth, responsive, and customizable touchpad gestures for GNOME Shell on Wayland. Multi-finger swipes, responsive 2/3/4-finger pinches, window tiling, volume & brightness OSD, and browser tab controls.",
+  "description": "Customize touchpad gestures for GNOME Shell on Wayland. Assign swipes, pinches, and taps to switch workspaces, tile windows, adjust volume and brightness, or control browser tabs. Screenshot actions use GNOME Shell to copy captured images to the clipboard. The full screenshot action is opt-in.",
   "uuid": "touchpad-gestures@sharunkrish.github.io",
-  "shell-version": [
-    "45",
-    "46",
-    "47",
-    "48",
-    "49",
-    "50",
-    "51"
-  ],
+  "shell-version": ["50"],
   "url": "https://github.com/SharunKrish/touchpad-gestures",
-  "settings-schema": "org.gnome.shell.extensions.touchpad-gestures-pro",
-  "version": 1
+  "settings-schema": "org.gnome.shell.extensions.touchpad-gestures-pro"
 }

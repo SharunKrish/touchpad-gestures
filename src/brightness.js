@@ -19,12 +19,12 @@ const SCREEN_INTERFACE = `
 </node>`;
 
 const BrightnessProxy = Gio.DBusProxy.makeProxyWrapper(SCREEN_INTERFACE);
-const BrightnessIcon = Gio.Icon.new_for_string('display-brightness-symbolic');
-
 export class BrightnessManager {
     constructor() {
+        this._icon = Gio.Icon.new_for_string('display-brightness-symbolic');
         this._nativeScale = Main.brightnessManager?.globalScale ?? null;
         this._proxy = null;
+        this._cancellable = null;
         this._currentBrightness = 50;
         this._inGesture = false;
         this._pendingTarget = null;
@@ -43,6 +43,7 @@ export class BrightnessManager {
             });
         } else {
             // GNOME 45-47 fallback via SettingsDaemon Power Screen proxy
+            this._cancellable = new Gio.Cancellable();
             try {
                 this._proxy = new BrightnessProxy(
                     Gio.DBus.session,
@@ -50,7 +51,8 @@ export class BrightnessManager {
                     '/org/gnome/SettingsDaemon/Power',
                     (proxy, error) => {
                         if (error) {
-                            console.error('[TouchpadGestures] Brightness proxy init error:', error);
+                            if (!error.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                                console.error('[TouchpadGestures] Brightness proxy init error:', error);
                         } else if (this._proxy) {
                             this._syncBrightness();
                             this._propChangedId = this._proxy.connect('g-properties-changed', () => {
@@ -59,7 +61,8 @@ export class BrightnessManager {
                                 }
                             });
                         }
-                    }
+                    },
+                    this._cancellable
                 );
             } catch (e) {
                 console.error('[TouchpadGestures] Failed to initialize BrightnessProxy:', e);
@@ -78,8 +81,37 @@ export class BrightnessManager {
     _showOsd(brightness) {
         const level = Math.max(0, Math.min(1.0, brightness / 100));
 
-        showOsd(BrightnessIcon, null, level, 1.0);
+        showOsd(this._icon, null, level, 1.0);
         resetOsdLevelTransitions(level);
+    }
+
+    _pushBrightness(value) {
+        if (!this._proxy)
+            return;
+
+        this._proxy.get_connection().call(
+            this._proxy.get_name(),
+            this._proxy.get_object_path(),
+            'org.freedesktop.DBus.Properties',
+            'Set',
+            new GLib.Variant('(ssv)', [
+                'org.gnome.SettingsDaemon.Power.Screen',
+                'Brightness',
+                GLib.Variant.new_int32(value),
+            ]),
+            null,
+            Gio.DBusCallFlags.NONE,
+            -1,
+            this._cancellable,
+            (conn, res) => {
+                try {
+                    conn.call_finish(res);
+                } catch (e) {
+                    if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                        console.warn('[TouchpadGestures] Failed to set brightness:', e);
+                }
+            }
+        );
     }
 
     adjust(deltaPercent) {
@@ -106,7 +138,7 @@ export class BrightnessManager {
         if (!this._pushTimeoutId) {
             this._pushTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 30, () => {
                 if (this._proxy && this._pendingTarget !== null) {
-                    this._proxy.Brightness = this._pendingTarget;
+                    this._pushBrightness(this._pendingTarget);
                 }
                 this._pushTimeoutId = 0;
                 return GLib.SOURCE_REMOVE;
@@ -126,7 +158,7 @@ export class BrightnessManager {
         if (this._nativeScale) {
             this._nativeScale.value = Math.round(this._currentBrightness) / 100;
         } else if (this._proxy && this._pendingTarget !== null) {
-            this._proxy.Brightness = this._pendingTarget;
+            this._pushBrightness(this._pendingTarget);
             this._pendingTarget = null;
         }
 
@@ -158,7 +190,12 @@ export class BrightnessManager {
             this._proxy.disconnect(this._propChangedId);
             this._propChangedId = 0;
         }
+        if (this._cancellable) {
+            this._cancellable.cancel();
+            this._cancellable = null;
+        }
         this._nativeScale = null;
         this._proxy = null;
+        this._icon = null;
     }
 }

@@ -71,14 +71,6 @@ class VirtualKeyboard {
         this.sendKeyCombination([Clutter.KEY_Control_L, Clutter.KEY_Page_Up]);
     }
 
-    historyBack() {
-        this.sendKeyCombination([Clutter.KEY_Alt_L, Clutter.KEY_Left]);
-    }
-
-    historyForward() {
-        this.sendKeyCombination([Clutter.KEY_Alt_L, Clutter.KEY_Right]);
-    }
-
     destroy() {
         for (const id of this._timeoutIds) {
             GLib.source_remove(id);

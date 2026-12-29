@@ -1,5 +1,4 @@
 import Clutter from 'gi://Clutter';
-import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -188,6 +187,7 @@ export class WindowTilingManager {
 
     destroy() {
         if (this._preview) {
+            this._preview.remove_all_transitions();
             this._preview.destroy();
             this._preview = null;
         }

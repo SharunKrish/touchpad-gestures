@@ -1,6 +1,4 @@
-import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
-import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { WindowSwitcherPopup } from 'resource:///org/gnome/shell/ui/altTab.js';
 
@@ -31,6 +29,7 @@ export class AltTabManager {
     constructor() {
         this._state = AltTabState.IDLE;
         this._switcher = null;
+        this._destroyId = 0;
         this._progress = 0;
         this._dummyWinCount = DEFAULT_DUMMY_WIN_COUNT;
         this._altTabTimeoutId = 0;
@@ -86,7 +85,8 @@ export class AltTabManager {
         }
 
         this._switcher._switcherList?.add_style_class_name('gie-alttab-quick-transition');
-        this._switcher.connect('destroy', () => {
+        this._destroyId = this._switcher.connect('destroy', () => {
+            this._destroyId = 0;
             this._switcher = null;
             this._reset();
         });
@@ -203,6 +203,10 @@ export class AltTabManager {
                 }
             }
 
+            if (this._destroyId) {
+                this._switcher.disconnect(this._destroyId);
+                this._destroyId = 0;
+            }
             this._switcher.destroy();
             this._switcher = null;
         }
@@ -217,6 +221,10 @@ export class AltTabManager {
         }
 
         if (this._switcher) {
+            if (this._destroyId) {
+                this._switcher.disconnect(this._destroyId);
+                this._destroyId = 0;
+            }
             this._switcher.destroy();
             this._switcher = null;
         }
@@ -235,28 +243,6 @@ export class AltTabManager {
         this._progress = 0;
         this._dummyWinCount = DEFAULT_DUMMY_WIN_COUNT;
         this._state = AltTabState.IDLE;
-    }
-
-    _getEligibleWindows() {
-        const activeWs = global.workspace_manager.get_active_workspace();
-        const tabList = global.display.get_tab_list(Meta.TabList.NORMAL, activeWs);
-        return tabList
-            .map(w => (w.is_attached_dialog() ? w.get_transient_for() : w))
-            .filter((w, idx, arr) => w && !w.skip_taskbar && arr.indexOf(w) === idx);
-    }
-
-    switchNext() {
-        const windows = this._getEligibleWindows();
-        if (windows.length > 1) {
-            Main.activateWindow(windows[1]);
-        }
-    }
-
-    switchPrev() {
-        const windows = this._getEligibleWindows();
-        if (windows.length > 1) {
-            Main.activateWindow(windows[windows.length - 1]);
-        }
     }
 
     destroy() {

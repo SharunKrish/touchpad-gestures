@@ -106,6 +106,8 @@ export class GestureEngine {
         const button = event.get_button();
         if (event.type() === Clutter.EventType.BUTTON_RELEASE)
             return this._handledButtons.delete(button) ? Clutter.EVENT_STOP : Clutter.EVENT_PROPAGATE;
+        if (event.type() !== Clutter.EventType.BUTTON_PRESS)
+            return Clutter.EVENT_PROPAGATE;
 
         let action = Action.NONE;
 

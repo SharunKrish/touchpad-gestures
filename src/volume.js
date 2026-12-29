@@ -1,19 +1,19 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as Volume from 'resource:///org/gnome/shell/ui/status/volume.js';
 import { showOsd, resetOsdLevelTransitions } from './osd.js';
 
-const VolumeIcons = [
+const VOLUME_ICON_NAMES = [
     'audio-volume-muted-symbolic',
     'audio-volume-low-symbolic',
     'audio-volume-medium-symbolic',
     'audio-volume-high-symbolic',
     'audio-volume-overamplified-symbolic',
-].map(name => Gio.Icon.new_for_string(name));
+];
 
 export class VolumeManager {
     constructor() {
+        this._icons = VOLUME_ICON_NAMES.map(name => Gio.Icon.new_for_string(name));
         this._controller = Volume.getMixerControl();
         this._sink = this._controller.get_default_sink();
         this._sinkBinding = 0;
@@ -51,7 +51,7 @@ export class VolumeManager {
             iconIdx = Math.max(1, Math.min(3, Math.floor(3 * level + 1)));
         }
 
-        showOsd(VolumeIcons[iconIdx], null, level, maxAllowed / maxNorm);
+        showOsd(this._icons[iconIdx], null, level, maxAllowed / maxNorm);
         resetOsdLevelTransitions(level);
     }
 
@@ -144,5 +144,6 @@ export class VolumeManager {
         this._controller = null;
         this._sink = null;
         this._soundSettings = null;
+        this._icons = null;
     }
 }
